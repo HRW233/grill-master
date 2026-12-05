@@ -1,52 +1,69 @@
 # GRILL MASTER
 
-A first-person backyard charcoal grill simulator. Grab raw food with the tongs, drop it on the grate, flip it in the ideal window, dodge flare-ups, season, plate it and serve before it burns.
+A first-person-ish backyard charcoal grill simulator. Grab raw food with the tongs, lay it on
+the grate, flip it inside the doneness band, fight flare-ups, season, plate and serve — five
+tickets per shift.
 
-## Play
+**Live:** https://hrw233.github.io/grill-master/
 
-**https://hrw233.github.io/grill-master/**
-
-No install, no account. Runs on desktop (mouse) and mobile (touch).
-
-## Controls
-
-| Action | Mouse / touch | Keys |
-| --- | --- | --- |
-| Grab / drag | Press on food, drag, release to drop | - |
-| Flip | Hold the food over the grate and press **Flip**, or right-click | `3` |
-| Season | **Season** while holding or hovering food | `2` |
-| Spray water | **Spray**, then tap a flare-up | `1` |
-| Plate / serve | Drop food on the plate stack, or **Serve** while holding | `4` |
-| Look around | Drag empty space / middle-drag | - |
-| Pause | Pause button | `Esc` |
-
-Pick up food from the prep board on the left, drop it on the grate, and use the plate stack on the right to serve. The doneness dial appears when you hover a piece of food.
+Everything is generated in code: geometry, PBR textures, food shaders, particles and audio.
+No image, model or sound files, no CDNs, no backend.
 
 ## Run locally
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173/grill-master/
-npm run build    # type-check + production build into dist/
+npm run dev        # http://localhost:5173/grill-master/
+npm run build      # type-check + static build into dist/
+npm run preview    # serve the production build
 ```
 
-The Vite `base` is set to `/grill-master/` in `vite.config.ts` to match the GitHub Pages project path.
+The Vite `base` is `/grill-master/` to match the GitHub Pages project path. If you fork the
+repo under a different name, update `base` in `vite.config.ts`.
 
-## Deploy
+## Controls
 
-Every push to `main` runs `.github/workflows/deploy.yml`: it installs dependencies, type-checks, builds with Vite and publishes `dist/` to GitHub Pages (with `.nojekyll`).
+| Action | Mouse / touch | Keyboard |
+| --- | --- | --- |
+| Grab / place food | Click or tap, drag, release | — |
+| Flip | Right-click, or **Flip** button | `3` / `F` |
+| Season (salt & pepper) | **Season** button | `2` |
+| Spray water (kills flare-ups) | **Spray** button | `1` |
+| Plate & serve | Drop on the plate stack, or **Serve** | `4` |
+| Rake coals (move the hot spot) | **Rake** chip by the temperature gauge | `Q` |
+| Look around | Drag the background / middle-drag | — |
+| Pause | Pause button | `Esc` |
+| Mute | Speaker button | `M` |
+
+Touch: tap an ingredient to pick it up, tap the grate to set it down, then use the action
+buttons. Drop a finished item on the plate stack on the right.
+
+## How cooking works
+
+Every piece has two independent faces. Only the face touching the grate browns. Doneness is a
+continuous, semi-hidden value shown by a needle on a dial with the ideal band marked — the
+sizzle gets louder and the surface darkens as a second cue. Flip too late and the faces are
+uneven, which costs points. Past the band the food chars, smokes and is eventually rejected.
+
+The grate centre is the hottest zone; edges are cooler. `Rake coals` shoves the hot spot
+somewhere new. Fat drips can flare up over one area — spray water to suppress it, but every
+spray also cools the bed.
 
 ## Structure
 
 ```
 src/
-  main.ts              bootstrap + render loop
-  game.ts              gameplay orchestration, tongs input, rounds
-  scene/               procedural textures, backyard, grill, tongs, post chain
-  food/                food definitions, procedural meshes + cooking shader
-  systems/             particles, order tickets and scoring
-  ui/                  HUD, screens, generated icons
-  audio/               procedural WebAudio (sizzle, clanks, spray, crickets)
+  main.ts            bootstrap
+  game.ts            orchestration, interaction, rounds
+  scene/             world, grill, procedural textures, tongs, post FX
+  food/              food data, procedural meshes + cooking shader, items, tray
+  systems/           particles, tickets & scoring
+  ui/                HUD, overlays, generated ticket icons
+  audio/             procedural WebAudio
 ```
 
-All art and audio are generated in code: PBR-ish materials with canvas textures, a custom cooking shader (sear stripes, char, fat glisten, shrink, curl), instanced coals, particle smoke/steam/sparks, and an ACES + bloom + grain post chain.
+## Deploy
+
+Pushes to `main` run `.github/workflows/deploy.yml`, build `dist/` and publish it with GitHub
+Pages (Actions build type). The workflow adds `.nojekyll` and uses the repo's Pages
+environment.
