@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -21,43 +21,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Apply queued source patches
-        id: patch
-        run: |
-          set -e
-          shopt -s nullglob
-          applied=0
-          for p in ci/*.patch; do
-            if git apply --check "$p"; then
-              git apply "$p"
-              rm "$p"
-              applied=1
-              echo "applied $(basename "$p")"
-            else
-              echo "::error::patch did not apply cleanly: $p"
-              exit 1
-            fi
-          done
-          echo "applied=$applied" >> "$GITHUB_OUTPUT"
-
-      - name: Commit patched source
-        if: steps.patch.outputs.applied == '1'
-        run: |
-          rm -f ci/deploy.final.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "feat: progressive tickets and phone entry [skip ci]"
-          git push origin HEAD:main
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Type-check and build
         run: npm run build
