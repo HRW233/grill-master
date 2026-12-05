@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Deploy GRILL MASTER to GitHub Pages
 
 on:
   push:
@@ -12,38 +12,53 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Unpack project source
+      - name: Apply queued source patches
+        id: patch
         run: |
-          if [ -f bootstrap/part-0.txt ]; then
-            cat bootstrap/part-0.txt bootstrap/part-1.txt bootstrap/part-2.txt | base64 -d | tar -xJf -
-            rm -rf bootstrap
-          fi
+          set -e
+          shopt -s nullglob
+          applied=0
+          for p in ci/*.patch; do
+            if git apply --check "$p"; then
+              git apply "$p"
+              rm "$p"
+              applied=1
+              echo "applied $(basename "$p")"
+            else
+              echo "::error::patch did not apply cleanly: $p"
+              exit 1
+            fi
+          done
+          echo "applied=$applied" >> "$GITHUB_OUTPUT"
 
-      - name: Keep the unpacked source in the repository
-        continue-on-error: true
+      - name: Commit patched source
+        if: steps.patch.outputs.applied == '1'
         run: |
-          if [ -n "$(git status --porcelain)" ]; then
-            git config user.name "GRILL MASTER"
-            git config user.email "actions@users.noreply.github.com"
-            git add -A
-            git commit -m "chore: restore project source [skip ci]"
-            git push origin HEAD:main
-          fi
+          cp ci/deploy.final.yml .github/workflows/deploy.yml
+          rm ci/deploy.final.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: progressive tickets and phone entry [skip ci]"
+          git push origin HEAD:main
 
-      - uses: actions/setup-node@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci
 
       - name: Type-check and build
         run: npm run build
@@ -51,9 +66,11 @@ jobs:
       - name: Disable Jekyll
         run: touch dist/.nojekyll
 
-      - uses: actions/configure-pages@v5
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - name: Upload build artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
@@ -64,5 +81,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4

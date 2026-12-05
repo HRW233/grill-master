@@ -1,0 +1,214 @@
+diff --git a/src/game.ts b/src/game.ts
+index 7c9335b..56cd8c6 100644
+--- a/src/game.ts
++++ b/src/game.ts
+@@ -55,6 +55,8 @@ export class Game {
+   private howToReturn: 'title' | 'pause' = 'title';
+   private seenHowTo = false;
+   private best = 0;
++  private phoneStart = false;
++  private phoneMode = false;
+ 
+   private raycaster = new THREE.Raycaster();
+   private pointer = new THREE.Vector2(0, 0);
+@@ -140,6 +142,7 @@ export class Game {
+     this.hud = new HUD(uiRoot, this.handleAction);
+     this.screens = new Screens(uiRoot, {
+       onPlay: this.startRound,
++      onPlayMobile: this.startRoundMobile,
+       onHowTo: () => this.showHowTo('title'),
+       onResume: () => this.togglePause(false),
+       onRestart: this.startRound,
+@@ -480,7 +483,6 @@ export class Game {
+       this.particles.steamBurst(PLATE_INFO.x, PLATE_INFO.y + 0.06, PLATE_INFO.z, 8, 0.8);
+     }
+ 
+-    if (!this.board.finished && this.board.openCount < 4) this.board.addTicket();
+     if (this.board.finished) {
+       this.hud.toast('Last ticket — shift over. Nice work.', 'good');
+       this.queueRoundEnd();
+@@ -654,9 +656,34 @@ export class Game {
+     this.screens.hide();
+     this.hud.show(true);
+     this.particles.clear();
+-    this.hud.toast('Five tickets. Cook them right.', 'neutral');
++    if (this.phoneStart && !this.phoneMode) void this.enterPhoneMode();
++    this.hud.toast('Three tickets up — more arrive as the shift goes on.', 'neutral');
+   };
+ 
++  private startRoundMobile = (): void => {
++    this.phoneStart = true;
++    this.startRound();
++  };
++
++  /** Fullscreen + landscape where the browser allows it; iOS ignores both. */
++  private async enterPhoneMode(): Promise<void> {
++    this.phoneMode = true;
++    try {
++      if (!document.fullscreenElement) {
++        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
++      }
++    } catch {
++      /* element fullscreen is unsupported on iOS Safari */
++    }
++    try {
++      const orientation = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
++      await orientation.lock?.('landscape');
++    } catch {
++      /* orientation lock needs fullscreen and is unsupported on iOS */
++    }
++    this.resize();
++  }
++
+   private quitToTitle = (): void => {
+     this.clearItems();
+     this.state = 'title';
+@@ -779,6 +806,10 @@ export class Game {
+       this.hud.toast(`Ticket lost — ${t2.food.name}`, 'bad');
+       this.audio.expire();
+     }
++    if (this.board.justArrived) {
++      const arrived = this.board.tickets[this.board.tickets.length - 1];
++      if (arrived) this.hud.toast(`Ticket up — ${arrived.food.name} · ${arrived.label}`, 'neutral');
++    }
+ 
+     // cooking
+     for (const item of this.items) {
+diff --git a/src/styles.css b/src/styles.css
+index 5ced941..be8c97c 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -145,6 +145,7 @@ h1.display span, h2.display span { color: var(--ember); display: block; }
+ .btn-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+ 
+ .best-line { margin-top: 16px; font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase; color: #8e8676; }
++.phone-note { margin: 10px 0 0; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: #8e8676; }
+ .best-line b { color: var(--brass); letter-spacing: 0.08em; }
+ 
+ /* how to */
+diff --git a/src/systems/orders.ts b/src/systems/orders.ts
+index 8a5a3d7..f9161d1 100644
+--- a/src/systems/orders.ts
++++ b/src/systems/orders.ts
+@@ -61,6 +61,12 @@ export class OrderBoard {
+   lastServedLabel = '';
+   private nextId = 1;
+   private ticketSeq = 0;
++  private spawnIn = 0;
++  private pool: FoodDef[] = [];
++  /** orders still queued to land on the rail this shift */
++  arrivalsLeft = 0;
++  /** set for one frame when a new ticket lands */
++  justArrived = false;
+ 
+   startRound(): void {
+     this.tickets = [];
+@@ -84,8 +90,16 @@ export class OrderBoard {
+       const j = Math.floor(Math.random() * (i + 1));
+       [pool[i], pool[j]] = [pool[j], pool[i]];
+     }
+-    const chosen = pool.slice(0, this.totalTickets);
+-    for (const def of chosen) this.tickets.push(this.buildTicket(def));
++    this.pool = pool;
++    this.arrivalsLeft = this.totalTickets - 3;
++    this.spawnIn = 17;
++    this.justArrived = false;
++    for (let i = 0; i < 3; i++) this.tickets.push(this.buildTicket(this.takeFromPool()));
++  }
++
++  private takeFromPool(): FoodDef {
++    if (!this.pool.length) this.pool = [...FOOD_LIST];
++    return this.pool.splice(Math.floor(Math.random() * this.pool.length), 1)[0];
+   }
+ 
+   private buildTicket(def: FoodDef): Ticket {
+@@ -107,6 +121,16 @@ export class OrderBoard {
+ 
+   /** returns tickets that expired this frame */
+   tick(dt: number): Ticket[] {
++    this.justArrived = false;
++    if (this.arrivalsLeft > 0 && !this.finished) {
++      this.spawnIn -= dt;
++      if (this.spawnIn <= 0) {
++        this.tickets.push(this.buildTicket(this.takeFromPool()));
++        this.arrivalsLeft--;
++        this.spawnIn = 20 + Math.random() * 9;
++        this.justArrived = true;
++      }
++    }
+     const expired: Ticket[] = [];
+     for (const t of this.tickets) {
+       if (t.state !== 'open') continue;
+@@ -228,19 +252,6 @@ export class OrderBoard {
+     };
+   }
+ 
+-  get openCount(): number {
+-    return this.tickets.filter((t) => t.state === 'open').length;
+-  }
+-
+-  /** top up the rail so there are always 4–5 orders visible */
+-  addTicket(): void {
+-    if (this.openCount >= 6) return;
+-    const open = new Set(this.tickets.filter((t) => t.state === 'open').map((t) => t.food.id));
+-    const options = FOOD_LIST.filter((f) => !open.has(f.id));
+-    if (!options.length) return;
+-    this.tickets.push(this.buildTicket(options[Math.floor(Math.random() * options.length)]));
+-  }
+-
+   ticketFor(foodId: FoodId): Ticket | undefined {
+     return this.tickets.find((t) => t.state === 'open' && t.food.id === foodId);
+   }
+diff --git a/src/ui/screens.ts b/src/ui/screens.ts
+index c17da79..7bc593f 100644
+--- a/src/ui/screens.ts
++++ b/src/ui/screens.ts
+@@ -4,6 +4,7 @@ import type { RoundSummary } from '../systems/orders';
+ 
+ export interface ScreenCb {
+   onPlay: () => void;
++  onPlayMobile: () => void;
+   onHowTo: () => void;
+   onResume: () => void;
+   onRestart: () => void;
+@@ -44,7 +45,12 @@ export class Screens {
+     });
+   }
+ 
++  private static isPhone(): boolean {
++    return window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 620;
++  }
++
+   showTitle(best: number): void {
++    const phone = Screens.isPhone();
+     this.open(
+       'title',
+       `
+@@ -52,13 +58,16 @@ export class Screens {
+       <h1 class="display">Grill<span>Master</span></h1>
+       <p class="lede">A hot grate, a rail full of tickets and five hungry customers.
+       Cook it, flip it, season it — and do not send out a hockey puck.</p>
+-      <button class="btn" id="playBtn">Fire up the grill</button>
++      <button class="btn" id="playBtn">${phone ? 'Play on this phone' : 'Fire up the grill'}</button>
++      ${phone ? '<p class="phone-note">Best in landscape — turn your phone sideways</p>' : ''}
+       <div class="btn-row">
+         <button class="btn ghost" id="howBtn">How to play</button>
+       </div>
+       <div class="best-line">Best shift <b>${best > 0 ? best.toLocaleString() : '—'}</b></div>`,
+     );
+-    (this.sheet.querySelector('#playBtn') as HTMLElement).addEventListener('click', () => this.cb.onPlay());
++    (this.sheet.querySelector('#playBtn') as HTMLElement).addEventListener('click', () =>
++      phone ? this.cb.onPlayMobile() : this.cb.onPlay(),
++    );
+     (this.sheet.querySelector('#howBtn') as HTMLElement).addEventListener('click', () => this.cb.onHowTo());
+   }
+ 
+@@ -84,7 +93,7 @@ export class Screens {
+       <div class="btn-row">
+         <button class="btn" id="goBtn">${firstRun ? 'Light the coals' : 'Back'}</button>
+       </div>
+-      <p class="lede" style="font-size:12px;margin-top:14px">Desktop: 1 spray · 2 season · 3 flip · 4 serve · right-click flips · drag the background to look around. Touch: tap, drag, and use the buttons.</p>`,
++      <p class="lede" style="font-size:12px;margin-top:14px">${Screens.isPhone() ? 'Tap a raw ingredient, tap the grate to set it down, then use Flip, Season and Serve. Turn your phone sideways for the full grill.' : 'Desktop: 1 spray · 2 season · 3 flip · 4 serve · right-click flips · drag the background to look around. Touch: tap, drag, and use the buttons.'}</p>`,
+     );
+     (this.sheet.querySelector('#goBtn') as HTMLElement).addEventListener('click', () => {
+       if (firstRun) this.cb.onPlay();
