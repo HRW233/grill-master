@@ -43,8 +43,7 @@ jobs:
       - name: Commit patched source
         if: steps.patch.outputs.applied == '1'
         run: |
-          cp ci/deploy.final.yml .github/workflows/deploy.yml
-          rm ci/deploy.final.yml
+          rm -f ci/deploy.final.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
