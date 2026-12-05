@@ -4,6 +4,7 @@ import type { RoundSummary } from '../systems/orders';
 
 export interface ScreenCb {
   onPlay: () => void;
+  onPlayMobile: () => void;
   onHowTo: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -44,7 +45,12 @@ export class Screens {
     });
   }
 
+  private static isPhone(): boolean {
+    return window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 620;
+  }
+
   showTitle(best: number): void {
+    const phone = Screens.isPhone();
     this.open(
       'title',
       `
@@ -52,13 +58,16 @@ export class Screens {
       <h1 class="display">Grill<span>Master</span></h1>
       <p class="lede">A hot grate, a rail full of tickets and five hungry customers.
       Cook it, flip it, season it — and do not send out a hockey puck.</p>
-      <button class="btn" id="playBtn">Fire up the grill</button>
+      <button class="btn" id="playBtn">${phone ? 'Play on this phone' : 'Fire up the grill'}</button>
+      ${phone ? '<p class="phone-note">Best in landscape — turn your phone sideways</p>' : ''}
       <div class="btn-row">
         <button class="btn ghost" id="howBtn">How to play</button>
       </div>
       <div class="best-line">Best shift <b>${best > 0 ? best.toLocaleString() : '—'}</b></div>`,
     );
-    (this.sheet.querySelector('#playBtn') as HTMLElement).addEventListener('click', () => this.cb.onPlay());
+    (this.sheet.querySelector('#playBtn') as HTMLElement).addEventListener('click', () =>
+      phone ? this.cb.onPlayMobile() : this.cb.onPlay(),
+    );
     (this.sheet.querySelector('#howBtn') as HTMLElement).addEventListener('click', () => this.cb.onHowTo());
   }
 
@@ -84,7 +93,7 @@ export class Screens {
       <div class="btn-row">
         <button class="btn" id="goBtn">${firstRun ? 'Light the coals' : 'Back'}</button>
       </div>
-      <p class="lede" style="font-size:12px;margin-top:14px">Desktop: 1 spray · 2 season · 3 flip · 4 serve · right-click flips · drag the background to look around. Touch: tap, drag, and use the buttons.</p>`,
+      <p class="lede" style="font-size:12px;margin-top:14px">${Screens.isPhone() ? 'Tap a raw ingredient, tap the grate to set it down, then use Flip, Season and Serve. Turn your phone sideways for the full grill.' : 'Desktop: 1 spray · 2 season · 3 flip · 4 serve · right-click flips · drag the background to look around. Touch: tap, drag, and use the buttons.'}</p>`,
     );
     (this.sheet.querySelector('#goBtn') as HTMLElement).addEventListener('click', () => {
       if (firstRun) this.cb.onPlay();

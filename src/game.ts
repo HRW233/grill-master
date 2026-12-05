@@ -55,6 +55,8 @@ export class Game {
   private howToReturn: 'title' | 'pause' = 'title';
   private seenHowTo = false;
   private best = 0;
+  private phoneStart = false;
+  private phoneMode = false;
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2(0, 0);
@@ -140,6 +142,7 @@ export class Game {
     this.hud = new HUD(uiRoot, this.handleAction);
     this.screens = new Screens(uiRoot, {
       onPlay: this.startRound,
+      onPlayMobile: this.startRoundMobile,
       onHowTo: () => this.showHowTo('title'),
       onResume: () => this.togglePause(false),
       onRestart: this.startRound,
@@ -480,7 +483,6 @@ export class Game {
       this.particles.steamBurst(PLATE_INFO.x, PLATE_INFO.y + 0.06, PLATE_INFO.z, 8, 0.8);
     }
 
-    if (!this.board.finished && this.board.openCount < 4) this.board.addTicket();
     if (this.board.finished) {
       this.hud.toast('Last ticket — shift over. Nice work.', 'good');
       this.queueRoundEnd();
@@ -654,8 +656,33 @@ export class Game {
     this.screens.hide();
     this.hud.show(true);
     this.particles.clear();
-    this.hud.toast('Five tickets. Cook them right.', 'neutral');
+    if (this.phoneStart && !this.phoneMode) void this.enterPhoneMode();
+    this.hud.toast('Three tickets up — more arrive as the shift goes on.', 'neutral');
   };
+
+  private startRoundMobile = (): void => {
+    this.phoneStart = true;
+    this.startRound();
+  };
+
+  /** Fullscreen + landscape where the browser allows it; iOS ignores both. */
+  private async enterPhoneMode(): Promise<void> {
+    this.phoneMode = true;
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      }
+    } catch {
+      /* element fullscreen is unsupported on iOS Safari */
+    }
+    try {
+      const orientation = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+      await orientation.lock?.('landscape');
+    } catch {
+      /* orientation lock needs fullscreen and is unsupported on iOS */
+    }
+    this.resize();
+  }
 
   private quitToTitle = (): void => {
     this.clearItems();
@@ -778,6 +805,10 @@ export class Game {
     for (const t2 of expired) {
       this.hud.toast(`Ticket lost — ${t2.food.name}`, 'bad');
       this.audio.expire();
+    }
+    if (this.board.justArrived) {
+      const arrived = this.board.tickets[this.board.tickets.length - 1];
+      if (arrived) this.hud.toast(`Ticket up — ${arrived.food.name} · ${arrived.label}`, 'neutral');
     }
 
     // cooking

@@ -61,6 +61,12 @@ export class OrderBoard {
   lastServedLabel = '';
   private nextId = 1;
   private ticketSeq = 0;
+  private spawnIn = 0;
+  private pool: FoodDef[] = [];
+  /** orders still queued to land on the rail this shift */
+  arrivalsLeft = 0;
+  /** set for one frame when a new ticket lands */
+  justArrived = false;
 
   startRound(): void {
     this.tickets = [];
@@ -84,8 +90,16 @@ export class OrderBoard {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    const chosen = pool.slice(0, this.totalTickets);
-    for (const def of chosen) this.tickets.push(this.buildTicket(def));
+    this.pool = pool;
+    this.arrivalsLeft = this.totalTickets - 3;
+    this.spawnIn = 17;
+    this.justArrived = false;
+    for (let i = 0; i < 3; i++) this.tickets.push(this.buildTicket(this.takeFromPool()));
+  }
+
+  private takeFromPool(): FoodDef {
+    if (!this.pool.length) this.pool = [...FOOD_LIST];
+    return this.pool.splice(Math.floor(Math.random() * this.pool.length), 1)[0];
   }
 
   private buildTicket(def: FoodDef): Ticket {
@@ -107,6 +121,16 @@ export class OrderBoard {
 
   /** returns tickets that expired this frame */
   tick(dt: number): Ticket[] {
+    this.justArrived = false;
+    if (this.arrivalsLeft > 0 && !this.finished) {
+      this.spawnIn -= dt;
+      if (this.spawnIn <= 0) {
+        this.tickets.push(this.buildTicket(this.takeFromPool()));
+        this.arrivalsLeft--;
+        this.spawnIn = 20 + Math.random() * 9;
+        this.justArrived = true;
+      }
+    }
     const expired: Ticket[] = [];
     for (const t of this.tickets) {
       if (t.state !== 'open') continue;
@@ -226,19 +250,6 @@ export class OrderBoard {
       avgQuality,
       rating,
     };
-  }
-
-  get openCount(): number {
-    return this.tickets.filter((t) => t.state === 'open').length;
-  }
-
-  /** top up the rail so there are always 4–5 orders visible */
-  addTicket(): void {
-    if (this.openCount >= 6) return;
-    const open = new Set(this.tickets.filter((t) => t.state === 'open').map((t) => t.food.id));
-    const options = FOOD_LIST.filter((f) => !open.has(f.id));
-    if (!options.length) return;
-    this.tickets.push(this.buildTicket(options[Math.floor(Math.random() * options.length)]));
   }
 
   ticketFor(foodId: FoodId): Ticket | undefined {
